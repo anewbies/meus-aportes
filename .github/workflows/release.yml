@@ -26,20 +26,23 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Configure release keystore (if secrets provided)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
-          cat <<EOF > keystore.properties
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+            cat <<EOF > keystore.properties
           storeFile=../release.keystore
           storePassword=$KEYSTORE_PASSWORD
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
+          else
+            echo "Nenhum secret de keystore configurado; usando assinatura padrao de teste."
+          fi
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
@@ -47,19 +50,12 @@ jobs:
       - name: Build Release APK
         run: ./gradlew assembleRelease
 
-      - name: Prepare APK filename
+      - name: Prepare APK and release notes
         run: |
           TAG="${GITHUB_REF_NAME}"
           cp app/build/outputs/apk/release/app-release.apk "MeusAportes-${TAG}.apk"
-
-      - name: Create GitHub Release with APK
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          gh release create "$TAG" "MeusAportes-${TAG}.apk" \
-            --title "Meus Aportes ${TAG}" \
-            --notes "## Meus Aportes ${TAG}
+          cat <<EOF > release-notes.md
+          ## Meus Aportes ${TAG}
 
           Aplicativo Android (**Kotlin + Jetpack Compose**) para acompanhar a evolução financeira a partir de aportes mensais corrigidos pela taxa Selic oficial do Banco Central do Brasil.
 
@@ -78,4 +74,15 @@ jobs:
           2. Toque no arquivo no celular e, se solicitado, ative **Instalar apps desconhecidos** para o navegador/gerenciador de arquivos.
           3. Toque em **Instalar**.
 
-          > **Aviso:** Estimativa bruta, antes de Imposto de Renda e inflação. Não constitui recomendação de investimento."
+          > **Aviso:** Estimativa bruta, antes de Imposto de Renda e inflação. Não constitui recomendação de investimento.
+          EOF
+          sed -i 's/^          //' release-notes.md
+
+      - name: Create GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" "MeusAportes-${TAG}.apk" \
+            --title "Meus Aportes ${TAG}" \
+            --notes-file release-notes.md
