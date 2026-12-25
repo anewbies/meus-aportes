@@ -1,0 +1,81 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure release keystore (if secrets provided)
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+          cat <<EOF > keystore.properties
+          storeFile=../release.keystore
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build Release APK
+        run: ./gradlew assembleRelease
+
+      - name: Prepare APK filename
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          cp app/build/outputs/apk/release/app-release.apk "MeusAportes-${TAG}.apk"
+
+      - name: Create GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" "MeusAportes-${TAG}.apk" \
+            --title "Meus Aportes ${TAG}" \
+            --notes "## Meus Aportes ${TAG}
+
+          Aplicativo Android (**Kotlin + Jetpack Compose**) para acompanhar a evolução financeira a partir de aportes mensais corrigidos pela taxa Selic oficial do Banco Central do Brasil.
+
+          ### Principais recursos
+          - Consulta automática da taxa Selic (séries 432 e 4390 do BCB) com cache local offline
+          - Cadastro, edição e exclusão de aportes salvos 100% localmente (Room)
+          - Saldo corrigido (juros compostos pro rata die) e renda passiva mensal estimada
+          - Aporte mensal planejado, meta financeira e previsão de data para atingir o objetivo
+          - Simulador em tempo real com gráfico de 3 curvas (Só aportes, Aportes + rendimentos e Meta)
+          - Histórico mês a mês e tabela ano a ano
+          - Compartilhamento de resumo em texto e exportação CSV (UTF-8)
+          - Tema claro, escuro e automático do sistema
+
+          ### Como instalar no Android
+          1. Baixe o arquivo **MeusAportes-${TAG}.apk** em **Assets** abaixo.
+          2. Toque no arquivo no celular e, se solicitado, ative **Instalar apps desconhecidos** para o navegador/gerenciador de arquivos.
+          3. Toque em **Instalar**.
+
+          > **Aviso:** Estimativa bruta, antes de Imposto de Renda e inflação. Não constitui recomendação de investimento."
